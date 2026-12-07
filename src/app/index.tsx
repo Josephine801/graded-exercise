@@ -1,5 +1,8 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Alert, Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
 
 type Artwork = {
   id: number;
@@ -11,9 +14,34 @@ type Artwork = {
 export default function HomeScreen() {
   const [artwork, setArtwork] = useState<Artwork | null>(null);
   const [loading, setLoading] = useState(true);
+  const [savedArtworks, setSavedArtworks] = useState <Artwork[]> ([]);
+  const insets = useSafeAreaInsets();
+  
+  function saveArtwork() { 
+    if (!artwork) return; 
+    const alreadySaved = savedArtworks.some( item => item.id === artwork.id ); 
+    if (alreadySaved) { Alert.alert( "Info", "Artwork already saved." ); 
+    return; 
+    } 
+    setSavedArtworks([ ...savedArtworks, artwork, ]);
+    Alert.alert( "Success", "Artwork saved." ); 
+  }
+
+  const [activeTab, setActiveTab] = useState("home");
+  if (activeTab === "saved") { 
+    return ( 
+    <View style={styles.container}> {
+      savedArtworks.map(item => ( 
+      <Text key={item.id}> {item.title} </Text> 
+      ))} 
+    </View> 
+    ); 
+  }
+
 
   useEffect(() => {
     loadArtwork();
+    loadSavedArtworks();
   }, []);
 
   async function loadArtwork() {
@@ -56,6 +84,15 @@ export default function HomeScreen() {
     );
   }
 
+  async function loadSavedArtworks() { 
+    try { 
+      const data = await AsyncStorage.getItem( "savedArtworks" ); 
+      if (data) { 
+        setSavedArtworks( JSON.parse(data) ); 
+      } 
+    } 
+    catch (error) { console.log(error); } 
+  }
 
   return (
     <View style={styles.container}>
@@ -70,9 +107,26 @@ export default function HomeScreen() {
         resizeMode="contain"
       />
 
-      <Pressable style={styles.button} onPress={loadArtwork} > 
-        <Text style={styles.buttonText}> Next Painting </Text> 
-      </Pressable>
+    <View style={styles.buttonRow}>
+        <Pressable style={styles.button} onPress={loadArtwork} > 
+          <Text style={styles.buttonText}> Next Painting </Text> 
+        </Pressable>
+        <Pressable style={styles.button} onPress={saveArtwork} > 
+          <Text style={styles.buttonText}> Save </Text> 
+        </Pressable>
+      </View>
+
+      <View style={styles.bottomBar}> 
+        <Pressable onPress={() => setActiveTab("home")} > 
+          <Text style={[ styles.navText, activeTab === "home" && styles.activeNavText ]}>Home</Text> 
+        </Pressable> 
+        <Pressable onPress={() => setActiveTab("search")} > 
+          <Text style={[ styles.navText, activeTab === "search" && styles.activeNavText ]}>Search</Text> 
+        </Pressable> 
+        <Pressable onPress={() => setActiveTab("saved")} > 
+          <Text style={[ styles.navText, activeTab === "saved" && styles.activeNavText ]}>Saved</Text> 
+        </Pressable> 
+      </View>
     </View>
   );
 }
@@ -107,6 +161,12 @@ const styles = StyleSheet.create({
     width: "100%",
     marginVertical: 10,
   },
+  
+  buttonRow: { 
+    flexDirection: "row", 
+    justifyContent: "space-evenly", 
+    marginBottom: 20,
+  },
 
   button: {
     margin: 20,
@@ -121,6 +181,25 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: "600",
   },
+
+    bottomBar: { 
+    flexDirection: "row", 
+    justifyContent: "space-around", 
+    alignItems: "center", 
+    height: 60,
+    paddingBottom: 20,
+    borderTopWidth: 1, 
+    borderTopColor: "#ccc", 
+    backgroundColor: "#d0ab91",
+    },
+
+    navText: { color: "#3f3f3f",
+      fontSize: 16, 
+    }, 
+    
+    activeNavText: { color: "#a86d21", 
+      fontWeight: "700", 
+    },
 
   center: {
     flex: 1,
