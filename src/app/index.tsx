@@ -1,6 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Alert, Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Alert, Image, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 
@@ -16,6 +16,7 @@ export default function HomeScreen() {
   const [loading, setLoading] = useState(true);
   const [savedArtworks, setSavedArtworks] = useState <Artwork[]> ([]);
   const [searchText, setSearchText] = useState("");
+  const [searchResults, setSearchResults]= useState<Artwork[]>([]);
   const insets = useSafeAreaInsets();
   const [activeTab, setActiveTab] = useState("home");
   console.log( "Bottom Inset:", insets.bottom );
@@ -67,21 +68,21 @@ export default function HomeScreen() {
     catch (error) { console.log(error); } 
   }
 
-  if (activeTab === "saved") { 
-    return ( 
-      <View style={styles.container}> {
-        savedArtworks.map(item => ( 
-        <Pressable key={item.id} onPress={
-          () => { setArtwork(item); 
-          setActiveTab("home"); 
-          }}> 
-          <Image source={{ uri: item.imageUrl, }} style={{ width: 100, height: 100, }} /> 
-          <Text> {item.title} </Text> 
-        </Pressable> ))} 
-      </View> 
-      ); 
-}
+  async function searchArtworks() { 
+    try { 
+      const response = await fetch( `https://openaccess-api.clevelandart.org/api/artworks/?q=${searchText}` ); 
+      const json = await response.json(); 
+      const results = json.data.map((item: any) => ({ 
+        id: item.id, 
+        title: item.title, 
+        artist: item.creators?.[0] ?.description ?? "Unknown Artist", 
+        imageUrl: item.images?.web?.url ?? "" })); 
+      setSearchResults(results); 
+    } 
+    catch (error) { console.log(error); } 
+  }
 
+  let content; 
   if (loading) {
     return (
       <View style={styles.center}>
@@ -97,7 +98,47 @@ export default function HomeScreen() {
       </View>
     );
   }
-  
+
+  if (activeTab === "home") { 
+    content = ( <> 
+    <Image source={{ uri: artwork.imageUrl, }} style={styles.image} resizeMode="contain" /> 
+    <View style={styles.buttonRow}> 
+      <Pressable style={styles.button} onPress={loadArtwork}>
+        <Text style={styles.buttonText}> Next Painting </Text>
+      </Pressable>
+
+      <Pressable style={styles.button} onPress={saveArtwork}>
+        <Text style={styles.buttonText}> Save </Text>
+      </Pressable> </View> 
+    </> ); 
+  } 
+  else if (activeTab === "saved") { 
+    content = ( 
+    <View style={styles.savedContainer}> {savedArtworks.map(item => ( 
+      <Pressable key={item.id} onPress={() => { setArtwork(item); setActiveTab("home"); }} > 
+      <Image source={{ uri: item.imageUrl, }} style={styles.savedImage} /> 
+      <Text> {item.title} </Text> 
+      </Pressable> ))} 
+    </View> ); 
+  } 
+  else if (activeTab === "search") { 
+    content = ( 
+    <View> 
+      <TextInput value={searchText} onChangeText={setSearchText} placeholder="Search artwork..." /> 
+      <Pressable onPress={searchArtworks} > 
+        <Text> Search </Text> 
+      </Pressable> 
+      {searchResults.map(item => ( 
+        <Pressable key={item.id} onPress={() => { 
+          setArtwork({ id: item.id, title: item.title, artist: item.artist, imageUrl: item.imageUrl, }); setActiveTab( "home" ); }} > 
+          <Image source={{uri: item.imageUrl}}style={styles.savedImage}/>
+          <Text> {item.title} </Text> 
+          <Text>{item.artist}</Text>
+        </Pressable> 
+      ))} 
+    </View> ); 
+  }
+
   return (
     <View style={styles.container}>
       <View style={styles.header}>
@@ -105,20 +146,7 @@ export default function HomeScreen() {
         <Text style={styles.artist}>{artwork.artist}</Text>
       </View>
 
-      <Image
-        source={{ uri: artwork.imageUrl }}
-        style={styles.image}
-        resizeMode="contain"
-      />
-
-    <View style={styles.buttonRow}>
-        <Pressable style={styles.button} onPress={loadArtwork} > 
-          <Text style={styles.buttonText}> Next Painting </Text> 
-        </Pressable>
-        <Pressable style={styles.button} onPress={saveArtwork} > 
-          <Text style={styles.buttonText}> Save </Text> 
-        </Pressable>
-      </View>
+      {content}
 
       <View style={[styles.bottomBar, {paddingBottom: insets.bottom, height: 60 + insets.bottom,},]}> 
         <Pressable onPress={() => setActiveTab("home")} > 
@@ -197,11 +225,13 @@ const styles = StyleSheet.create({
     backgroundColor: "#d0ab91",
     },
 
-    navText: { color: "#3f3f3f",
+    navText: { 
+      color: "#3f3f3f",
       fontSize: 16, 
     }, 
     
-    activeNavText: { color: "#a86d21", 
+    activeNavText: { 
+      color: "#a86d21", 
       fontWeight: "700", 
     },
 
@@ -209,5 +239,17 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: "center",
     alignItems: "center",
+  },
+
+  savedContainer: { 
+    flex: 1, 
+    padding: 16, 
+  },
+
+  savedImage: { 
+    width: 100, 
+    height: 100, 
+    borderRadius: 8, 
+    marginBottom: 8, 
   },
 });
