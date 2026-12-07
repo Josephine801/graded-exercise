@@ -15,42 +15,32 @@ export default function HomeScreen() {
   const [artwork, setArtwork] = useState<Artwork | null>(null);
   const [loading, setLoading] = useState(true);
   const [savedArtworks, setSavedArtworks] = useState <Artwork[]> ([]);
+  const [searchText, setSearchText] = useState("");
   const insets = useSafeAreaInsets();
-  
-  function saveArtwork() { 
-    if (!artwork) return; 
-    const alreadySaved = savedArtworks.some( item => item.id === artwork.id ); 
-    if (alreadySaved) { Alert.alert( "Info", "Artwork already saved." ); 
-    return; 
-    } 
-    setSavedArtworks([ ...savedArtworks, artwork, ]);
-    Alert.alert( "Success", "Artwork saved." ); 
-  }
-
   const [activeTab, setActiveTab] = useState("home");
-  if (activeTab === "saved") { 
-    return ( 
-    <View style={styles.container}> {
-      savedArtworks.map(item => ( 
-      <Text key={item.id}> {item.title} </Text> 
-      ))} 
-    </View> 
-    ); 
-  }
-
-
+  console.log( "Bottom Inset:", insets.bottom );
+  
   useEffect(() => {
     loadArtwork();
     loadSavedArtworks();
   }, []);
 
+  async function saveArtwork() { 
+    if (!artwork) return; 
+    const alreadySaved = savedArtworks.some( item => item.id === artwork.id ); 
+    if (alreadySaved) { Alert.alert( "Info", "Artwork already saved." ); 
+    return; 
+    } 
+    const updatedArtworks = [ ...savedArtworks, artwork, ];
+    setSavedArtworks(updatedArtworks);
+    await AsyncStorage.setItem( "savedArtworks", JSON.stringify( updatedArtworks ) );
+    Alert.alert( "Saved", "Artwork saved successfully." ); 
+  }
+
   async function loadArtwork() {
     try {
       const randomSkip = Math.floor(Math.random() * 100);
-      const response = await fetch(
-        `https://openaccess-api.clevelandart.org/api/artworks/?has_image=1&limit=1&skip=${randomSkip}`
-      );
-
+      const response = await fetch(`https://openaccess-api.clevelandart.org/api/artworks/?has_image=1&limit=1&skip=${randomSkip}`);
       const json = await response.json();
       const item = json.data[0];
 
@@ -66,7 +56,31 @@ export default function HomeScreen() {
       setLoading(false);
     }
   }
+  
+  async function loadSavedArtworks() { 
+    try { 
+      const data = await AsyncStorage.getItem( "savedArtworks" ); 
+      if (data) { 
+        setSavedArtworks( JSON.parse(data) ); 
+      } 
+    } 
+    catch (error) { console.log(error); } 
+  }
 
+  if (activeTab === "saved") { 
+    return ( 
+      <View style={styles.container}> {
+        savedArtworks.map(item => ( 
+        <Pressable key={item.id} onPress={
+          () => { setArtwork(item); 
+          setActiveTab("home"); 
+          }}> 
+          <Image source={{ uri: item.imageUrl, }} style={{ width: 100, height: 100, }} /> 
+          <Text> {item.title} </Text> 
+        </Pressable> ))} 
+      </View> 
+      ); 
+}
 
   if (loading) {
     return (
@@ -83,17 +97,7 @@ export default function HomeScreen() {
       </View>
     );
   }
-
-  async function loadSavedArtworks() { 
-    try { 
-      const data = await AsyncStorage.getItem( "savedArtworks" ); 
-      if (data) { 
-        setSavedArtworks( JSON.parse(data) ); 
-      } 
-    } 
-    catch (error) { console.log(error); } 
-  }
-
+  
   return (
     <View style={styles.container}>
       <View style={styles.header}>
@@ -116,7 +120,7 @@ export default function HomeScreen() {
         </Pressable>
       </View>
 
-      <View style={styles.bottomBar}> 
+      <View style={[styles.bottomBar, {paddingBottom: insets.bottom, height: 60 + insets.bottom,},]}> 
         <Pressable onPress={() => setActiveTab("home")} > 
           <Text style={[ styles.navText, activeTab === "home" && styles.activeNavText ]}>Home</Text> 
         </Pressable> 
