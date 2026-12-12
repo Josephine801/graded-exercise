@@ -1,6 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Alert, Image, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 
@@ -20,13 +20,17 @@ export default function HomeScreen() {
   const insets = useSafeAreaInsets();
   const [activeTab, setActiveTab] = useState("home");
   const isSaved = artwork ? savedArtworks.some(item => item.id === artwork.id) : false;
+  const [fullscreenVisible,setFullscreenVisible] = useState(false);
+  const [highContrast, setHighContrast] = useState(false);
+  const [dataSaver, setDataSaver] = useState(false);
   console.log("isSaved:", isSaved);
   console.log("savedArtworks:", savedArtworks.length);
   console.log( "Bottom Inset:", insets.bottom );
   
   useEffect(() => {
-    loadArtwork();
+    loadLastArtwork();
     loadSavedArtworks();
+    loadLastState();
   }, []);
 
   async function saveArtwork() { 
@@ -56,18 +60,28 @@ export default function HomeScreen() {
       const response = await fetch(`https://openaccess-api.clevelandart.org/api/artworks/?has_image=1&limit=1&skip=${randomSkip}`);
       const json = await response.json();
       const item = json.data[0];
-
+      
       setArtwork({
         id: item.id,
         title: item.title,
         artist: item.creators?.[0]?.description || "Unknown artist",
         imageUrl: item.images.web.url,
       });
-    } catch (error) {
-      Alert.alert("Error", "Artwork could not be load.");
-    } finally {
-      setLoading(false);
-    }
+
+      const newArtwork = {
+        id: item.id, 
+        title: item.title, 
+        artist: item.creators?.[0]?.description || "Unknown artist", 
+        imageUrl: item.images.web.url,
+      };
+      setArtwork(newArtwork);
+      setActiveTab("saved");
+      await saveLastArtwork(newArtwork);
+    } 
+    catch (error) {
+      Alert.alert( "Connection problem", "Unable to load artwork. You can still access your saved artworks.");
+    } 
+    finally { setLoading(false); }
   }
   
   async function loadSavedArtworks() { 
@@ -85,6 +99,7 @@ export default function HomeScreen() {
       return;
     }
     try { 
+      await saveLastSearch(searchText);
       setSearchResults([]);
       const response = await fetch( `https://openaccess-api.clevelandart.org/api/artworks/?q=${searchText}` ); 
       const json = await response.json(); 
@@ -95,7 +110,42 @@ export default function HomeScreen() {
         imageUrl: item.images?.web?.url ?? "" })); 
       setSearchResults(results); 
     } 
-    catch (error) { console.log(error); } 
+    catch (error) { 
+      console.log(error); 
+      Alert.alert( "Connection problem", "Search is currently unavailable.");
+    } 
+  }
+
+  async function deleteArtwork(id: number) {
+    const updated = savedArtworks.filter( item => item.id !== id );
+    setSavedArtworks(updated);
+    await AsyncStorage.setItem( "savedArtworks", JSON.stringify(updated));
+  }
+
+  async function saveLastArtwork( artwork: Artwork) {
+    await AsyncStorage.setItem("lastArtwork", JSON.stringify(artwork));
+  }
+
+  async function loadLastArtwork() {
+    const data = await AsyncStorage.getItem("lastArtwork");
+    if (data) {
+      setArtwork(JSON.parse(data));
+    }
+  }
+
+  async function saveLastTab( tab: string ) {
+    await AsyncStorage.setItem( "lastTab", tab );
+  }
+
+  async function saveLastSearch( text: string ) {
+    await AsyncStorage.setItem( "lastSearch", text );
+  }
+
+  async function loadLastState() {
+    const tab = await AsyncStorage.getItem( "lastTab" );
+    const search = await AsyncStorage.getItem( "lastSearch" );
+    if (tab) setActiveTab(tab);
+    if (search) setSearchText(search);
   }
 
   let content; 
@@ -117,14 +167,17 @@ export default function HomeScreen() {
 
   if (activeTab === "home") { 
     content = ( <> 
-    <Image source={{ uri: artwork.imageUrl, }} style={styles.image} resizeMode="contain" /> 
+    <Image source={{ uri: artwork.imageUrl, }} style={styles.image} resizeMode="contain" accessible={true}  accessibilityLabel={`${artwork.title} by ${artwork.artist}`}/> 
     <View style={styles.buttonRow}> 
-      <Pressable style={styles.button} onPress={loadArtwork}>
+      <Pressable style={[styles.button, highContrast && {backgroundColor: "#000000"}]} onPress={loadArtwork} accessible={true} accessibilityLabel="Load another artwork">
         <Text style={styles.buttonText}> Next Painting </Text>
       </Pressable>
 
-      <Pressable style={styles.button} onPress={isSaved ? unsaveArtwork: saveArtwork}>
+      <Pressable style={[styles.button, highContrast && {backgroundColor: "#000000"}]} onPress={isSaved ? unsaveArtwork: saveArtwork} accessible={true} accessibilityLabel={isSaved ? "Remove artwork from favorites" : "Save artwork to favorites"}>
         <Text style={styles.buttonText}>{isSaved ? "Unsave" : "Save"}</Text>
+      </Pressable>
+      <Pressable onPress={() => setFullscreenVisible(true)}>
+        <Image source={{ uri: artwork.imageUrl, }} style={styles.image} resizeMode="contain"/>
       </Pressable>
     </View> 
     </> ); 
@@ -133,17 +186,37 @@ export default function HomeScreen() {
     content = (
       <View style={styles.savedScreen}>
         <View style={styles.savedHeader}>
-         <Text style={styles.savedHeaderTitle}>Saved Artworks</Text>
+          <Text style={styles.savedHeaderTitle}>Saved Artworks</Text>
+          <Text style={styles.savedCount}>{savedArtworks.length}saved artworks</Text>
+          <Pressable style={styles.contrastButton} onPress={() => setHighContrast(!highContrast)}>
+            <Text style={styles.contrastButtonText}> High Contrast </Text>
+          </Pressable>
         </View>
-    
+
+        <Pressable style={styles.dataSaverButton} onPress={() => setDataSaver(!dataSaver)}>
+          <Text style={styles.dataSaverButtonText}>
+           {dataSaver ? "Data Saver On" : "Data Saver Off"}
+          </Text>
+        </Pressable>
+        <Text style={styles.searchInfo}>
+          Search for any artwork from the Cleveland Museum of Art.
+        </Text>
+
         <ScrollView contentContainerStyle={styles.savedScrollContainer}>
           {savedArtworks.map(item => (
-            <Pressable key={item.id} style={styles.savedCard} onPress={() => { setArtwork(item); setActiveTab("home"); }} > 
-              <Image source={{ uri: item.imageUrl, }} style={styles.savedImage} /> 
+            <Pressable key={item.id} style={styles.savedCard} accessible={true} accessibilityLabel={`${item.title} by ${item.artist}`} onPress={() => { setArtwork(item); setActiveTab("home"); saveLastTab("home"); }} > 
+              {dataSaver ? (
+                <View style={styles.placeholderImage}>
+                  <Text> Image hidden </Text>
+                </View>
+              ) : ( <Image source={{uri: item.imageUrl}} style={styles.savedImage}/>)}
               <View style={styles.savedInfo}>
                 <Text style={styles.savedTitle}> {item.title} </Text> 
                 <Text style={styles.savedArtist}>{item.artist}</Text>
               </View>
+              <Pressable style={styles.removeButton} onPress={() => deleteArtwork(item.id)}>
+                <Text style={styles.removeButtonText}> Remove </Text>
+              </Pressable>
             </Pressable> ))} 
         </ScrollView>  
       </View>);
@@ -162,8 +235,8 @@ export default function HomeScreen() {
       </Text>
       <ScrollView contentContainerStyle={{paddingBottom: 120, }}>
       {searchResults.map(item => ( 
-        <Pressable key={item.id} style={styles.resultCard} onPress={() => { 
-          setArtwork({ id: item.id, title: item.title, artist: item.artist, imageUrl: item.imageUrl, }); setActiveTab( "home" ); }} > 
+        <Pressable key={item.id} style={styles.resultCard} accessible={true} accessibilityLabel={`${item.title} by ${item.artist}`} onPress={() => { 
+          setArtwork({ id: item.id, title: item.title, artist: item.artist, imageUrl: item.imageUrl, }); setActiveTab( "home" ); saveLastTab("home"); }} > 
           <Image source={{uri: item.imageUrl}}style={styles.savedImage}/>
           <View style={styles.resultInfo}>
             <Text style={styles.resultTitle}> {item.title} </Text> 
@@ -176,25 +249,30 @@ export default function HomeScreen() {
   }
   
   return (
-    <View style={styles.container}>
-      
+    <View style={[styles.container, highContrast && { backgroundColor: "#ffffff"}]}>
       {activeTab === "home" && (
       <View style={styles.header}>
-        <Text style={styles.title}>{artwork.title}</Text>
-        <Text style={styles.artist}>{artwork.artist}</Text>
+        <Text style={[styles.title, highContrast && {color: "#000000"}]}>{artwork.title}</Text>
+        <Text style={[styles.artist, highContrast && {color: "#000000"}]}>{artwork.artist}</Text>
       </View>
       )}
 
       {content}
 
+      <Modal visible={fullscreenVisible} transparent={false}>
+        <Pressable style={styles.fullscreenContainer} onPress={() => setFullscreenVisible(false)}>
+          <Image source={{ uri: artwork.imageUrl, }} style={styles.fullscreenImage} resizeMode="contain"/>
+        </Pressable>
+      </Modal>
+
       <View style={[styles.bottomBar, {paddingBottom: insets.bottom, height: 60 + insets.bottom,},]}> 
-        <Pressable onPress={() => setActiveTab("home")} > 
+        <Pressable onPress={() => {setActiveTab("home"); saveLastTab("home");}} > 
           <Text style={[ styles.navText, activeTab === "home" && styles.activeNavText ]}>Home</Text> 
         </Pressable> 
-        <Pressable onPress={() => setActiveTab("search")} > 
+        <Pressable onPress={() => {setActiveTab("search"); saveLastTab("search");}} > 
           <Text style={[ styles.navText, activeTab === "search" && styles.activeNavText ]}>Search</Text> 
         </Pressable> 
-        <Pressable onPress={() => setActiveTab("saved")} > 
+        <Pressable onPress={() => {setActiveTab("saved"); saveLastTab("saved");}} > 
           <Text style={[ styles.navText, activeTab === "saved" && styles.activeNavText ]}>Saved</Text> 
         </Pressable> 
       </View>
@@ -206,6 +284,17 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: "#d0ab91",
+  },
+
+  fullscreenContainer: {
+    flex: 1,
+    backgroundColor: "#000",
+    justifyContent: "center",
+  },
+
+  fullscreenImage: {
+    width: "100%",
+    height: "100%",
   },
 
   header: {
@@ -252,6 +341,65 @@ const styles = StyleSheet.create({
     color: "white",
     fontSize: 16,
     fontWeight: "600",
+  },
+
+  removeButton: {
+    marginTop: 8,
+    backgroundColor: "#b84b4b",
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 8,
+    alignSelf: "flex-start",
+  },
+
+  removeButtonText: {
+    color: "white",
+    fontWeight: "600",
+  },
+  
+  contrastButton: {
+    marginTop: 10,
+    backgroundColor: "#000",
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 8,
+    alignSelf: "center",
+  },
+
+  contrastButtonText: {
+    color: "#fff",
+    fontWeight: "700",
+  },
+
+  dataSaverButton: {
+    alignSelf: "center",
+    marginBottom: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 15,
+    borderRadius: 10,
+    backgroundColor: "#444",
+  },
+
+  dataSaverButtonText: {
+    color: "white",
+    fontWeight: "700",
+  },
+
+  placeholderImage: {
+    width: 100,
+    height: 100,
+    justifyContent: "center",
+    alignItems: "center",
+    backgroundColor: "#ddd",
+    borderRadius: 8,
+  },
+
+  savedCount: {
+    textAlign: "center",
+    marginTop: 4,
+    marginBottom: 10,
+    color: "#666",
+    fontSize: 14,
   },
 
   bottomBar: { 
